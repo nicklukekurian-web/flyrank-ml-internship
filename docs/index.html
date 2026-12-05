@@ -126,7 +126,7 @@
 <ul>
   <li>The last input date is March 15; the label starts on March 16. Product flags and any column ending in <code>_h2</code> are blocked by an assertion.</li>
   <li>A deliberate leak (adding the March 16&ndash;31 CTR as an input) scored ROC AUC 1.000, so the evaluation can detect leakage when it exists.</li>
-  <li>Shuffled labels scored 0.502, close to chance, so the pipeline does not invent signal.</li>
+  <li>Shuffled labels scored 0.480, close to chance, so the pipeline does not invent signal.</li>
   <li>Moving the benchmark to training clients only changed the rule&rsquo;s precision@50 from 0.96 to 0.92 and changed the models&rsquo; AUC by 0.001 or less.</li>
 </ul>
 <h3>From score to queue</h3>
@@ -147,28 +147,28 @@
   <thead><tr><th>Scorer</th><th class="n">ROC AUC</th><th class="n">precision@10</th><th class="n">@50</th><th class="n">@100</th></tr></thead>
   <tbody>
     <tr><td>ML-07 rule (benchmark over all pages)</td><td class="n">0.677</td><td class="n">1.00</td><td class="n">0.96</td><td class="n">0.98</td></tr>
-    <tr><td>ML-07 rule (benchmark from training clients only)</td><td class="n">0.682</td><td class="n">&ndash;</td><td class="n">0.92</td><td class="n">0.96</td></tr>
-    <tr><td>Logistic regression (grouped, benchmark from training clients only)</td><td class="n">0.736</td><td class="n">&ndash;</td><td class="n">&ndash;</td><td class="n">&ndash;</td></tr>
+    <tr><td>ML-07 rule (benchmark from training clients only)</td><td class="n">0.682</td><td class="n">0.80</td><td class="n">0.92</td><td class="n">0.96</td></tr>
+    <tr><td>Logistic regression (grouped, benchmark from training clients only)</td><td class="n">0.736</td><td class="n">0.60</td><td class="n">0.66</td><td class="n">0.73</td></tr>
     <tr><td>Gradient boosting (grouped, benchmark from training clients only)</td><td class="n">0.780</td><td class="n">1.00</td><td class="n">0.98</td><td class="n">0.98</td></tr>
-    <tr><td>Playbook order: clicks missing &times; model score</td><td class="n">&ndash;</td><td class="n">1.00</td><td class="n">0.96</td><td class="n">0.98</td></tr>
+    <tr><td>Playbook order: clicks missing &times; model score</td><td class="n">&ndash;</td><td class="n">1.00</td><td class="n">0.98</td><td class="n">0.98</td></tr>
   </tbody>
 </table>
 </div>
-<p class="note">A dash means I did not compute that cell. The rule gives a score of 0 to about 62% of pages, which creates ties and makes its AUC a poor comparison.</p>
+<p class="note">The playbook order is a ranking made from two inputs, so it has no AUC of its own and that cell is a dash. The rule gives a score of 0 to about 62% of pages, which creates ties and makes its AUC a poor comparison.</p>
 
 <div class="wide">
 <figure>
-  <img src="img/fig1_precision.png" width="1440" height="780" alt="Grouped bar chart of precision at K for three scorers. At the top 10 all score 1.00. At the top 50, the rule and playbook score 0.96 and the model alone 0.98. At the top 100 all score 0.98. A dashed line marks the base rate of 0.499.">
+  <img src="img/fig1_precision.png" width="1200" height="704" alt="Grouped bar chart of precision at K for three scorers. At the top 10 all score 1.00. At the top 50, the rule scores 0.96 and the model alone and the playbook 0.98. At the top 100 all score 0.98. A dashed line marks the base rate of 0.499.">
   <figcaption><b>Figure 1. At the top of the list, the three scorers are almost the same.</b> Share of the top K pages that stayed below their position group&rsquo;s median CTR in March 16&ndash;31, against the 0.499 base rate. A gap of 0.02 at K=50 is one page.</figcaption>
 </figure>
 </div>
 
-<p>Gradient boosting was ahead of logistic regression in all five folds (fold AUCs ranged from 0.740 to 0.805). Bootstrapping over clients, the boosting-minus-logistic AUC gap was +0.044 (95% interval +0.040 to +0.052). For precision@100, boosting minus the rule was +0.010 with an interval of &minus;0.010 to +0.070, so I cannot tell it apart from zero. Without the largest client (26.9% of checkable pages), the playbook&rsquo;s precision@50 stayed at 0.960 and precision@100 moved from 0.980 to 0.960, with a base rate of 0.483.</p>
+<p>Gradient boosting was ahead of logistic regression in all five folds (fold AUCs ranged from 0.740 to 0.803). Bootstrapping over clients, the boosting-minus-logistic AUC gap was +0.045 (95% interval +0.041 to +0.051). For precision@100, boosting minus the rule was +0.028 with an interval from 0.000 to +0.070, which only just reaches zero, so I do not treat it as a clear gap. Without the largest client (26.9% of checkable pages), boosting&rsquo;s precision@50 and precision@100 were both 0.980, with a base rate of 0.483.</p>
 
 <h3>What a stricter validation changed</h3>
 <div class="wide">
 <figure>
-  <img src="img/fig2_auc_designs.png" width="1440" height="720" alt="Grouped bar chart of ROC AUC under three validation settings. Gradient boosting scores 0.789, 0.780 and 0.780. Logistic regression scores 0.744, 0.737 and 0.736. A line marks the rule at 0.682 and chance at 0.5.">
+  <img src="img/fig2_auc_designs.png" width="1200" height="704" alt="Grouped bar chart of ROC AUC under three validation settings. Gradient boosting scores 0.789, 0.780 and 0.780. Logistic regression scores 0.744, 0.737 and 0.736. A line marks the rule at 0.682 and chance at 0.5.">
   <figcaption><b>Figure 2. Holding out whole clients cost about 0.01 AUC.</b> The random-split score was slightly higher for both models. Moving the benchmark to training clients only changed almost nothing for the models.</figcaption>
 </figure>
 </div>
@@ -176,15 +176,15 @@
 <h3>Where the signal comes from</h3>
 <div class="wide">
 <figure>
-  <img src="img/fig3_drop_one.png" width="1440" height="720" alt="Horizontal bar chart of gradient boosting ROC AUC when one input is removed. All five inputs: 0.780. Without ctr_ratio 0.781, without active days 0.779, without ctr_h1 0.777, without average position 0.775, without impressions 0.743, without both CTR inputs 0.601.">
-  <figcaption><b>Figure 3. The CTR inputs carry most of the signal, together.</b> Removing one CTR input barely moves the score because the other still holds the information; removing both drops AUC from 0.780 to 0.601. Single-input AUCs were 0.740 for <code>ctr_h1</code>, 0.729 for <code>ctr_ratio</code>, 0.605 for impressions, 0.521 for active days and 0.52 for position.</figcaption>
+  <img src="img/fig3_drop_one.png" width="1200" height="704" alt="Horizontal bar chart of gradient boosting ROC AUC when one input is removed. All five inputs: 0.780. Without ctr_ratio 0.780, without active days 0.779, without ctr_h1 0.780, without average position 0.774, without impressions 0.745, without both CTR inputs 0.604.">
+  <figcaption><b>Figure 3. The CTR inputs carry most of the signal, together.</b> Removing one CTR input barely moves the score because the other still holds the information; removing both drops AUC from 0.780 to 0.604.</figcaption>
 </figure>
 </div>
 
 <h3>Do the reason codes mean anything?</h3>
 <div class="wide">
 <figure>
-  <img src="img/fig4_reason_codes.png" width="1440" height="680" alt="Horizontal bar chart of the share of checkable pages below the median CTR in March 16 to 31, by reason code. Near-zero clicks on high impressions 0.931 (n=375), ctr below position norm 0.729 (n=19,897), none 0.368 (n=29,061), ranks on page 2 0.319 (n=5,083). A dashed line marks the base rate 0.499.">
+  <img src="img/fig4_reason_codes.png" width="1200" height="640" alt="Horizontal bar chart of the share of checkable pages below the median CTR in March 16 to 31, by reason code. Near-zero clicks on high impressions 0.931 (n=375), ctr below position norm 0.729 (n=19,897), none 0.368 (n=29,061), ranks on page 2 0.319 (n=5,083). A dashed line marks the base rate 0.499.">
   <figcaption><b>Figure 4. Eligible pages stayed low far more often than the rest.</b> Share still below the median CTR in March 16&ndash;31, by reason code, with n. Pages on page 2 that were not eligible stayed low less often than the base rate; I did not test the &ldquo;monitor&rdquo; action itself.</figcaption>
 </figure>
 </div>
@@ -203,7 +203,7 @@
   <li><b>Ties in the rule.</b> The rule scores about 62% of pages 0, so its AUC is a weak comparison with a model that scores every page. Precision at the top is the fairer view.</li>
   <li><b>A noisy benchmark.</b> Typical CTR is a median per integer position. Several positions have a typical CTR of 0.00% to 0.07%, and the medians are not smooth from one position to the next.</li>
   <li><b>No view of later declines.</b> Inputs end on March 15. Gradient boosting scored 7,969 of the 27,169 below-median pages in its lowest half, and 7,529 of those 7,969 saw their CTR fall by a third or more in March 16&ndash;31. The model cannot see a decline that starts after the decision moment.</li>
-  <li><b>Client mix.</b> The largest client is 25.6% of queue pages. Without it, precision@100 moved from 0.980 to 0.960.</li>
+  <li><b>Client mix.</b> The largest client holds 26.9% of checkable pages. Without it, boosting&rsquo;s precision@50 and precision@100 were both 0.980, against a base rate of 0.483.</li>
   <li><b>False alarms.</b> In my review of the model&rsquo;s top 100, three pages were false alarms, all from one client: 2 to 3 clicks on 5,500 to 16,000 impressions, with CTR rising to about the median afterwards.</li>
 </ul>
 <p>An earlier draft of my own write-up said the model&rsquo;s gain &ldquo;is in the whole ranking&rdquo;. After the tie and base-rate checks I cut that sentence: it was stronger than the evidence.</p>
@@ -227,13 +227,14 @@
 <p>Everything is in one public repository. Each notebook runs top to bottom in Google Colab; the data is a gated release, so the HF token must be added as a Colab Secret named <code>HF_TOKEN</code> and is never printed. Every random choice uses seed 0.</p>
 <ul>
   <li>Repository: <a href="https://github.com/nicklukekurian-web/flyrank-ml-internship">github.com/nicklukekurian-web/flyrank-ml-internship</a></li>
+  <li>Capstone, mirrors this paper and regenerates its numbers and figures: <a href="https://github.com/nicklukekurian-web/flyrank-ml-internship/blob/main/work/notebooks/capstone.ipynb"><code>capstone.ipynb</code></a></li>
   <li>Data contract: <a href="https://github.com/nicklukekurian-web/flyrank-ml-internship/blob/main/work/notebooks/w03_data_contract.ipynb"><code>w03_data_contract.ipynb</code></a></li>
   <li>Baseline rule and signal checks: <a href="https://github.com/nicklukekurian-web/flyrank-ml-internship/blob/main/work/notebooks/w04_baseline_score.ipynb"><code>w04_baseline_score.ipynb</code></a></li>
   <li>Models: <a href="https://github.com/nicklukekurian-web/flyrank-ml-internship/blob/main/work/notebooks/w05_model.ipynb"><code>w05_model.ipynb</code></a></li>
   <li>Validation and claim audit: <a href="https://github.com/nicklukekurian-web/flyrank-ml-internship/blob/main/work/notebooks/w06_validation_audit.ipynb"><code>w06_validation_audit.ipynb</code></a></li>
   <li>Action queue, limits and monitoring: <a href="https://github.com/nicklukekurian-web/flyrank-ml-internship/blob/main/work/notebooks/w07_action_playbook.ipynb"><code>w07_action_playbook.ipynb</code></a></li>
 </ul>
-<p class="note">Page-level queue files are not published, because the repository blocks data files by design. The figures above use numbers copied from these notebooks&rsquo; printed outputs. Running a notebook regenerates the same tables.</p>
+<p class="note">Page-level queue files are not published, because the repository blocks data files by design. Figures 1&ndash;4 are drawn by the capstone notebook, and its printed outputs hold every number in the results tables. Running a notebook regenerates the same tables.</p>
 
 <h2 id="credit">8. Acknowledgments and data credit</h2>
 <p><strong>Built on the FlyRank ML Internship dataset</strong> &mdash; <a href="https://flyrank.ai">flyrank.ai</a>. The data is real production search data shared through the internship; the analysis, errors and wording are mine. Thanks to the FlyRank team for the dataset, the assignment structure and the review habits (baseline first, base rate beside every metric, claims checked against evidence) that shaped this work.</p>
