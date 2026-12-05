@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Which low-CTR pages should an SEO team review first? A one-month check on FlyRank search data</title>
+<meta name="description" content="A one-month study of which pages with enough impressions are most likely to keep a below-median click-through rate, comparing a simple rule with two models under client-held-out validation. Decision-support only; no causal claim.">
+<style>
+  :root {
+    --bg: #ffffff; --ink: #1b2430; --muted: #5b6573; --rule: #d5dae1; --soft: #f3f5f8;
+    --accent: #0b5cad; --warn: #8a4b08;
+    --serif: Charter, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12161c; --ink: #e6e9ee; --muted: #a2abb8; --rule: #2e3641; --soft: #1a2029; --accent: #7db7f2; --warn: #e0a863; }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--serif); font-size: 1.0625rem; line-height: 1.62; }
+  a { color: var(--accent); }
+  a:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .skip { position: absolute; left: -999px; }
+  .skip:focus { left: 1rem; top: 1rem; background: var(--bg); padding: .5rem .75rem; z-index: 10; }
+  main { max-width: 42rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+  h1, h2, h3, .meta, figcaption, table, .note, nav { font-family: var(--sans); }
+  h1 { font-size: clamp(1.65rem, 4.6vw, 2.25rem); line-height: 1.2; margin: 0 0 .75rem; letter-spacing: -0.01em; }
+  h2 { font-size: 1.35rem; line-height: 1.3; margin: 3rem 0 .75rem; padding-top: 1.25rem; border-top: 1px solid var(--rule); }
+  h3 { font-size: 1.05rem; margin: 1.75rem 0 .4rem; }
+  p { margin: 0 0 1rem; }
+  .meta { color: var(--muted); font-size: .92rem; margin: 0 0 1.75rem; }
+  .abstract { background: var(--soft); border-left: 4px solid var(--accent); padding: 1rem 1.15rem .4rem; margin: 0 0 1.5rem; }
+  .abstract h2 { font-size: 1rem; margin: 0 0 .5rem; padding: 0; border: 0; }
+  nav { font-size: .92rem; margin: 0 0 1rem; }
+  nav ol { margin: .4rem 0 0; padding-left: 1.25rem; columns: 2; column-gap: 2rem; }
+  nav li { margin: .1rem 0; break-inside: avoid; }
+  .wide { margin: 1.5rem -1.25rem; }
+  @media (min-width: 62rem) { .wide { margin-left: -4rem; margin-right: -4rem; } }
+  figure { margin: 0; }
+  figure img { width: 100%; height: auto; display: block; background: #fff; border: 1px solid var(--rule); }
+  figcaption { font-size: .9rem; color: var(--muted); margin-top: .5rem; padding: 0 1.25rem; }
+  @media (min-width: 62rem) { figcaption { padding: 0; } }
+  figcaption b { color: var(--ink); }
+  .tablewrap { overflow-x: auto; margin: 1.25rem 0 1.5rem; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; font-variant-numeric: tabular-nums; }
+  caption { text-align: left; font-weight: 600; padding-bottom: .4rem; }
+  th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  th { background: var(--soft); font-weight: 600; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .88em; background: var(--soft); padding: .05em .3em; border-radius: 3px; overflow-wrap: anywhere; }
+  .note { font-size: .9rem; color: var(--muted); }
+  .callout { background: var(--soft); border-left: 4px solid var(--warn); padding: .75rem 1rem .1rem; margin: 1.25rem 0; }
+  ol.recs { padding-left: 1.25rem; }
+  ol.recs li { margin-bottom: 1rem; }
+  ol.recs .tag { font-family: var(--sans); font-size: .8rem; color: var(--muted); display: block; }
+  footer { font-family: var(--sans); font-size: .85rem; color: var(--muted); margin-top: 3rem; border-top: 1px solid var(--rule); padding-top: 1rem; }
+  @media print { .skip, nav { display: none; } main { max-width: none; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the paper</a>
+<main id="main">
+
+<header>
+  <h1>Which low-CTR pages should an SEO team review first? A one-month check on FlyRank search data</h1>
+  <p class="meta">Nick Kurian &middot; FlyRank ML Internship, Machine Learning track &middot; December 2026 &middot; one month of data (March 2026), decision-support only</p>
+</header>
+
+<section class="abstract" aria-labelledby="abs">
+  <h2 id="abs">Abstract</h2>
+  <p><b>Question.</b> Among pages that already get enough search impressions to matter, which are most likely to keep a below-median click-through rate (CTR), so a person should look at their titles first?
+  <b>Data.</b> One month of FlyRank production search data (March 2026): 61,510 pages from 35 clients, with page behaviour from March 1&ndash;15 as inputs and March 16&ndash;31 as the outcome.
+  <b>Method.</b> I compared a one-line rule (CTR under half the typical CTR at the page&rsquo;s position) with logistic regression and gradient boosting, holding out whole clients in validation.
+  <b>Result.</b> Gradient boosting scored highest on ROC AUC (0.780, against 0.736 for logistic regression and 0.682 for the rule), but the rule ties many pages, which makes that comparison unfair to it, and at the top of the list all three were about equally precise (precision@100 of 0.98 against a base rate of 0.499).
+  <b>Use.</b> The result supports a review queue that shows reasons and limits. It does not show that changing a title would raise clicks.</p>
+</section>
+
+<nav aria-label="Contents">
+  <strong>Contents</strong>
+  <ol>
+    <li><a href="#intro">Introduction and problem</a></li>
+    <li><a href="#data">Data</a></li>
+    <li><a href="#method">Methodology</a></li>
+    <li><a href="#results">Results</a></li>
+    <li><a href="#limits">Limitations and honest framing</a></li>
+    <li><a href="#recs">Ranked recommendations</a></li>
+    <li><a href="#repro">Reproducibility</a></li>
+    <li><a href="#credit">Acknowledgments and data credit</a></li>
+  </ol>
+</nav>
+
+<h2 id="intro">1. Introduction and problem</h2>
+<p>Picture a reviewer with a list of 61,510 pages that all appear in search results often enough to matter. Rewriting one title and meta description takes real time. If the reviewer can only open a few hundred pages this month, which ones should come first?</p>
+<p>A page&rsquo;s CTR depends heavily on where it ranks, so a low CTR alone is not a useful signal. In my March data, pooled CTR was 0.453% for positions 1&ndash;3, 0.330% for 4&ndash;10 and 0.336% for 11&ndash;20. Inside the 13 clients with at least 20 pages in each group, the top group beat the middle one for 10 of 13 clients and the middle beat the low group for 12 of 13. I therefore compare each page with the typical page at its own position.</p>
+<p>This paper asks a narrow question: <em>among pages with at least 100 impressions in the first half of March, can March 1&ndash;15 behaviour rank which pages will again be below their position group&rsquo;s median CTR in March 16&ndash;31?</em> The answer feeds a review order. It does not say what a page owner should change, or what a change would do.</p>
+
+<h2 id="data">2. Data</h2>
+<p>I used one monthly partition of FlyRank&rsquo;s daily page-performance table from the FlyRank ML Internship dataset (a gated release), joined to the client table to keep clients whose search history started on or before March 1. Pages and clients appear only as hashed identifiers, and none are shown here. The sealed June 2026 month was never opened.</p>
+<div class="tablewrap">
+<table>
+  <caption>Table 1. The frame, from raw partition to checkable pages</caption>
+  <thead><tr><th>Step</th><th class="n">Pages</th><th class="n">Clients</th><th>Rule</th></tr></thead>
+  <tbody>
+    <tr><td>Queue: eligible for scoring</td><td class="n">61,510</td><td class="n">35</td><td>&ge;100 impressions and average position 1&ndash;20 in March 1&ndash;15</td></tr>
+    <tr><td>Left out: too few later impressions</td><td class="n">4,090</td><td class="n">&ndash;</td><td>&lt;100 impressions in March 16&ndash;31, so no stable outcome</td></tr>
+    <tr><td>Left out: no benchmark</td><td class="n">3,004</td><td class="n">&ndash;</td><td>position tier whose typical CTR is 0, so CTR ratio is undefined</td></tr>
+    <tr><td><b>Checkable pages (modelling frame)</b></td><td class="n"><b>54,416</b></td><td class="n"><b>34</b></td><td>base rate 0.499</td></tr>
+  </tbody>
+</table>
+</div>
+<p><b>Time windows.</b> Inputs use March 1&ndash;15 only. The outcome uses March 16&ndash;31 only. The decision moment is the start of March 16.</p>
+<p><b>What was excluded, and why it matters.</b> Pages with fewer than 100 impressions in the later half have no stable CTR, so they cannot be labelled. They are not a random subset. The 4,090 pages dropped for that reason had a median March 1&ndash;15 CTR of 0.000% against 0.196% for the 57,420 pages that did have enough later impressions, and the rule flagged 69.9% of them against 35.3% of those pages. The checks below therefore describe pages that stayed visible, and say least about pages whose impressions collapsed.</p>
+
+<h2 id="method">3. Methodology</h2>
+<h3>Assumptions</h3>
+<p>CTR is clicks divided by impressions over the window. &ldquo;Typical CTR&rdquo; is the median page CTR at the same integer position (position 1.0&ndash;1.99, 2.0&ndash;2.99, and so on). A median is a yardstick for these pages, not a claim about what CTR a page should have.</p>
+<h3>Label</h3>
+<p>A page is labelled 1 if its March 16&ndash;31 CTR is below the median March 16&ndash;31 CTR of its position group (positions 1&ndash;3, 4&ndash;10, 11&ndash;20, from its March 1&ndash;15 average position). The base rate is 0.499, so a random list scores about 0.50. This label is relative: it says &ldquo;below the median&rdquo;, not &ldquo;lost clicks&rdquo;.</p>
+<h3>Features</h3>
+<p>Five inputs, all from March 1&ndash;15: <code>impressions_h1</code>, <code>ctr_h1</code>, <code>avg_position_h1</code>, <code>active_days_h1</code> and <code>ctr_ratio</code> (page CTR over the typical CTR at its position). No product flags, health scores or priority scores from FlyRank&rsquo;s own system are used.</p>
+<h3>Baseline</h3>
+<p>The baseline is a single rule. A page is flagged if it has at least 100 impressions and a <code>ctr_ratio</code> under 0.5. Flagged pages are ranked by <em>clicks missing</em>: the clicks the page would have had at the typical CTR for its position, minus the clicks it got. Before fixing the rule, I checked its two ideas. Pages with a CTR under 0.25&times; typical for their position were below the median again 72.8% of the time (n=17,949), against 27.5% for pages at 1.5&times; and up (n=23,030): confirmed. Whether more impressions make a low CTR more persistent was mixed, so I did not rely on it.</p>
+<h3>Models and validation design</h3>
+<p>Logistic regression (with scaling) and gradient boosting (seed 0), scored out-of-fold with five folds that keep every client entirely in training or entirely in testing. A random split would put pages from one client on both sides and reward memorising clients. I ran three settings to see what each choice changes: a random split, a client-grouped split, and a client-grouped split where the typical-CTR benchmark comes from the training clients only. The last matters because the benchmark is itself a median over pages.</p>
+<h3>Leakage checks</h3>
+<ul>
+  <li>The last input date is March 15; the label starts on March 16. Product flags and any column ending in <code>_h2</code> are blocked by an assertion.</li>
+  <li>A deliberate leak (adding the March 16&ndash;31 CTR as an input) scored ROC AUC 1.000, so the evaluation can detect leakage when it exists.</li>
+  <li>Shuffled labels scored 0.502, close to chance, so the pipeline does not invent signal.</li>
+  <li>Moving the benchmark to training clients only changed the rule&rsquo;s precision@50 from 0.96 to 0.92 and changed the models&rsquo; AUC by 0.001 or less.</li>
+</ul>
+<h3>From score to queue</h3>
+<p>The ranked queue orders eligible pages (the rule&rsquo;s flag) by <code>clicks_missing &times; model_score</code>, where the score is out-of-fold for checkable pages. Each page gets one reason code and one action:</p>
+<ul>
+  <li><code>near_zero_clicks_on_high_impressions</code> (at least 5,000 impressions and 5 clicks or fewer): check Search Console and the live result before editing.</li>
+  <li><code>ctr_below_position_norm</code> (any other eligible page): review the title and meta description.</li>
+  <li><code>ranks_on_page_2</code> (not eligible, average position 10 or worse): monitor.</li>
+  <li><code>none</code>: monitor.</li>
+</ul>
+<p>I chose the 0.5, the 100, and the 5,000/5 cut-offs before looking at the outcome, and did not tune them against it.</p>
+
+<h2 id="results">4. Results</h2>
+<h3>Model against baseline, same pages, same folds</h3>
+<div class="tablewrap">
+<table>
+  <caption>Table 2. Held-out ROC AUC and precision@K (54,416 checkable pages; base rate 0.499)</caption>
+  <thead><tr><th>Scorer</th><th class="n">ROC AUC</th><th class="n">precision@10</th><th class="n">@50</th><th class="n">@100</th></tr></thead>
+  <tbody>
+    <tr><td>ML-07 rule (benchmark over all pages)</td><td class="n">0.677</td><td class="n">1.00</td><td class="n">0.96</td><td class="n">0.98</td></tr>
+    <tr><td>ML-07 rule (benchmark from training clients only)</td><td class="n">0.682</td><td class="n">&ndash;</td><td class="n">0.92</td><td class="n">0.96</td></tr>
+    <tr><td>Logistic regression (grouped, benchmark from training clients only)</td><td class="n">0.736</td><td class="n">&ndash;</td><td class="n">&ndash;</td><td class="n">&ndash;</td></tr>
+    <tr><td>Gradient boosting (grouped, benchmark from training clients only)</td><td class="n">0.780</td><td class="n">1.00</td><td class="n">0.98</td><td class="n">0.98</td></tr>
+    <tr><td>Playbook order: clicks missing &times; model score</td><td class="n">&ndash;</td><td class="n">1.00</td><td class="n">0.96</td><td class="n">0.98</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="note">A dash means I did not compute that cell. The rule gives a score of 0 to about 62% of pages, which creates ties and makes its AUC a poor comparison.</p>
+
+<div class="wide">
+<figure>
+  <img src="img/fig1_precision.png" width="1440" height="780" alt="Grouped bar chart of precision at K for three scorers. At the top 10 all score 1.00. At the top 50, the rule and playbook score 0.96 and the model alone 0.98. At the top 100 all score 0.98. A dashed line marks the base rate of 0.499.">
+  <figcaption><b>Figure 1. At the top of the list, the three scorers are almost the same.</b> Share of the top K pages that stayed below their position group&rsquo;s median CTR in March 16&ndash;31, against the 0.499 base rate. A gap of 0.02 at K=50 is one page.</figcaption>
+</figure>
+</div>
+
+<p>Gradient boosting was ahead of logistic regression in all five folds (fold AUCs ranged from 0.740 to 0.805). Bootstrapping over clients, the boosting-minus-logistic AUC gap was +0.044 (95% interval +0.040 to +0.052). For precision@100, boosting minus the rule was +0.010 with an interval of &minus;0.010 to +0.070, so I cannot tell it apart from zero. Without the largest client (26.9% of checkable pages), the playbook&rsquo;s precision@50 stayed at 0.960 and precision@100 moved from 0.980 to 0.960, with a base rate of 0.483.</p>
+
+<h3>What a stricter validation changed</h3>
+<div class="wide">
+<figure>
+  <img src="img/fig2_auc_designs.png" width="1440" height="720" alt="Grouped bar chart of ROC AUC under three validation settings. Gradient boosting scores 0.789, 0.780 and 0.780. Logistic regression scores 0.744, 0.737 and 0.736. A line marks the rule at 0.682 and chance at 0.5.">
+  <figcaption><b>Figure 2. Holding out whole clients cost about 0.01 AUC.</b> The random-split score was slightly higher for both models. Moving the benchmark to training clients only changed almost nothing for the models.</figcaption>
+</figure>
+</div>
+
+<h3>Where the signal comes from</h3>
+<div class="wide">
+<figure>
+  <img src="img/fig3_drop_one.png" width="1440" height="720" alt="Horizontal bar chart of gradient boosting ROC AUC when one input is removed. All five inputs: 0.780. Without ctr_ratio 0.781, without active days 0.779, without ctr_h1 0.777, without average position 0.775, without impressions 0.743, without both CTR inputs 0.601.">
+  <figcaption><b>Figure 3. The CTR inputs carry most of the signal, together.</b> Removing one CTR input barely moves the score because the other still holds the information; removing both drops AUC from 0.780 to 0.601. Single-input AUCs were 0.740 for <code>ctr_h1</code>, 0.729 for <code>ctr_ratio</code>, 0.605 for impressions, 0.521 for active days and 0.52 for position.</figcaption>
+</figure>
+</div>
+
+<h3>Do the reason codes mean anything?</h3>
+<div class="wide">
+<figure>
+  <img src="img/fig4_reason_codes.png" width="1440" height="680" alt="Horizontal bar chart of the share of checkable pages below the median CTR in March 16 to 31, by reason code. Near-zero clicks on high impressions 0.931 (n=375), ctr below position norm 0.729 (n=19,897), none 0.368 (n=29,061), ranks on page 2 0.319 (n=5,083). A dashed line marks the base rate 0.499.">
+  <figcaption><b>Figure 4. Eligible pages stayed low far more often than the rest.</b> Share still below the median CTR in March 16&ndash;31, by reason code, with n. Pages on page 2 that were not eligible stayed low less often than the base rate; I did not test the &ldquo;monitor&rdquo; action itself.</figcaption>
+</figure>
+</div>
+
+<h3>The top of the queue</h3>
+<p>Of the top 10 pages, nine have fewer than 20 clicks in 15 days. The first five have 49,619 to 86,860 impressions and between 1 and 51 clicks. Across the top 10, CTRs run from 0.00% to 0.06%, against 0.14% to 0.28% typical for their positions. Two of the top 10 trigger the &ldquo;check Search Console first&rdquo; action; the other eight look nearly the same, so my 5-click cut-off is narrower than the pattern. In the top 100, 83 pages carry the <code>low_clicks</code> flag and 98.8% of them stayed low, against 94.1% of the 17 without it: one miss each, so the flag did not separate weaker picks here. Reviewing the top 10, 50 and 100 pages at an assumed 20 minutes each would take 3.3, 16.7 and 33.3 hours and cover 2.3%, 6.3% and 9.3% of all clicks missing in the queue (a ceiling, not an expected gain).</p>
+
+<h2 id="limits">5. Limitations and honest framing</h2>
+<div class="callout">
+<p><b>What this work cannot claim.</b> It does not show that editing a title raises CTR or clicks. The data is cross-sectional observation of pages as they were; no page was changed on purpose, so everything here is a decision-support ordering and says nothing about what produces clicks.</p>
+</div>
+<ul>
+  <li><b>One month.</b> Only March 2026 was used. Nothing here shows the ranking holds in another month, and seasonality is untested.</li>
+  <li><b>A relative label.</b> &ldquo;Below the position group&rsquo;s median&rdquo; is half of all pages by construction. It is not &ldquo;lost clicks&rdquo; and not a target.</li>
+  <li><b>Outcome-window selection.</b> 11.5% of queue pages (7,094) cannot be checked: 4,090 had too few later impressions and 3,004 sit in tiers with a typical CTR of 0. The pages that went quiet are the ones I cannot check.</li>
+  <li><b>Ties in the rule.</b> The rule scores about 62% of pages 0, so its AUC is a weak comparison with a model that scores every page. Precision at the top is the fairer view.</li>
+  <li><b>A noisy benchmark.</b> Typical CTR is a median per integer position. Several positions have a typical CTR of 0.00% to 0.07%, and the medians are not smooth from one position to the next.</li>
+  <li><b>No view of later declines.</b> Inputs end on March 15. Gradient boosting scored 7,969 of the 27,169 below-median pages in its lowest half, and 7,529 of those 7,969 saw their CTR fall by a third or more in March 16&ndash;31. The model cannot see a decline that starts after the decision moment.</li>
+  <li><b>Client mix.</b> The largest client is 25.6% of queue pages. Without it, precision@100 moved from 0.980 to 0.960.</li>
+  <li><b>False alarms.</b> In my review of the model&rsquo;s top 100, three pages were false alarms, all from one client: 2 to 3 clicks on 5,500 to 16,000 impressions, with CTR rising to about the median afterwards.</li>
+</ul>
+<p>An earlier draft of my own write-up said the model&rsquo;s gain &ldquo;is in the whole ranking&rdquo;. After the tie and base-rate checks I cut that sentence: it was stronger than the evidence.</p>
+
+<h2 id="recs">6. Ranked recommendations</h2>
+<p>These are decision-support steps for a human reviewer, ordered by how much the evidence in this paper supports them. None is a promise about clicks.</p>
+<ol class="recs">
+  <li><strong>Verify measurement on high-impression, near-zero-click pages before editing anything.</strong>
+    <span class="tag">Evidence: observed. 375 pages; 93.1% stayed low. The pattern looks like a tracking or search-feature issue, not a title issue, but I did not test why.</span></li>
+  <li><strong>Work the eligible queue in priority order, starting with the top 100.</strong>
+    <span class="tag">Evidence: measured. precision@100 of 0.98 against a base rate of 0.499; 23,130 pages (37.6%) are eligible, so only the top of the list is reviewable by hand.</span></li>
+  <li><strong>Use a longer window before trusting a page with under 20 clicks.</strong>
+    <span class="tag">Evidence: directional. 83 of the top 100 carry this flag. The flag did not separate weaker picks here, so treat it as a caution about chance, not as a filter.</span></li>
+  <li><strong>Log the date of every title change and compare the next 15 days with the previous 15 for that page.</strong>
+    <span class="tag">Evidence: not tested. This turns the queue into a test of whether reviews help, which this paper cannot answer.</span></li>
+  <li><strong>Re-run the queue each half-month and check the retrain triggers.</strong>
+    <span class="tag">Evidence: design choice. Stop and retrain if precision@100 is under 0.15 above the new base rate; re-check the benchmark if any tier&rsquo;s typical CTR moves by more than 25% (noisy where the typical CTR is near zero). Thresholds are my starting points, not tuned.</span></li>
+</ol>
+
+<h2 id="repro">7. Reproducibility</h2>
+<p>Everything is in one public repository. Each notebook runs top to bottom in Google Colab; the data is a gated release, so the HF token must be added as a Colab Secret named <code>HF_TOKEN</code> and is never printed. Every random choice uses seed 0.</p>
+<ul>
+  <li>Repository: <a href="https://github.com/nicklukekurian-web/flyrank-ml-internship">github.com/nicklukekurian-web/flyrank-ml-internship</a></li>
+  <li>Data contract: <a href="https://github.com/nicklukekurian-web/flyrank-ml-internship/blob/main/work/notebooks/w03_data_contract.ipynb"><code>w03_data_contract.ipynb</code></a></li>
+  <li>Baseline rule and signal checks: <a href="https://github.com/nicklukekurian-web/flyrank-ml-internship/blob/main/work/notebooks/w04_baseline_score.ipynb"><code>w04_baseline_score.ipynb</code></a></li>
+  <li>Models: <a href="https://github.com/nicklukekurian-web/flyrank-ml-internship/blob/main/work/notebooks/w05_model.ipynb"><code>w05_model.ipynb</code></a></li>
+  <li>Validation and claim audit: <a href="https://github.com/nicklukekurian-web/flyrank-ml-internship/blob/main/work/notebooks/w06_validation_audit.ipynb"><code>w06_validation_audit.ipynb</code></a></li>
+  <li>Action queue, limits and monitoring: <a href="https://github.com/nicklukekurian-web/flyrank-ml-internship/blob/main/work/notebooks/w07_action_playbook.ipynb"><code>w07_action_playbook.ipynb</code></a></li>
+</ul>
+<p class="note">Page-level queue files are not published, because the repository blocks data files by design. The figures above use numbers copied from these notebooks&rsquo; printed outputs. Running a notebook regenerates the same tables.</p>
+
+<h2 id="credit">8. Acknowledgments and data credit</h2>
+<p><strong>Built on the FlyRank ML Internship dataset</strong> &mdash; <a href="https://flyrank.ai">flyrank.ai</a>. The data is real production search data shared through the internship; the analysis, errors and wording are mine. Thanks to the FlyRank team for the dataset, the assignment structure and the review habits (baseline first, base rate beside every metric, claims checked against evidence) that shaped this work.</p>
+
+<footer>
+  <p>No client names, page addresses or search queries appear on this page. Claims here use the words observed, measured, directional and decision-support on purpose. Findings are from one month of data and make no causal claim.</p>
+</footer>
+
+</main>
+</body>
+</html>
