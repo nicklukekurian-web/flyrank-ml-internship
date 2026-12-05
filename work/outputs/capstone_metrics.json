@@ -1,0 +1,34 @@
+{
+  "month": "2026-03",
+  "pages_checkable": 54416,
+  "clients": 34,
+  "base_rate": 0.499,
+  "auc": {
+    "lr_random": 0.744,
+    "gb_random": 0.789,
+    "lr_grouped": 0.737,
+    "gb_grouped": 0.78,
+    "lr_foldsafe": 0.736,
+    "gb_foldsafe": 0.78,
+    "rule_all": 0.677,
+    "rule_fs": 0.682
+  },
+  "precision_at_k": {
+    "ML-07 rule": {
+      "10": 1.0,
+      "50": 0.96,
+      "100": 0.98
+    },
+    "model alone": {
+      "10": 1.0,
+      "50": 0.98,
+      "100": 0.98
+    },
+    "playbook order": {
+      "10": 1.0,
+      "50": 0.98,
+      "100": 0.98
+    }
+  },
+  "seed": 0
+}
