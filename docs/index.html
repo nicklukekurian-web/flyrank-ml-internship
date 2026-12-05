@@ -68,7 +68,7 @@
 
 <section class="abstract" aria-labelledby="abs">
   <h2 id="abs">Abstract</h2>
-  <p><b>Question.</b> Among pages that already get enough search impressions to matter, which are most likely to keep a below-median click-through rate (CTR), so a person should look at their titles first?
+  <p><b>Question.</b> A content team that maintains published pages has to decide which ones to refresh first. Among pages that already get enough search impressions to matter, which are most likely to keep a below-median click-through rate (CTR), so a person should look at their titles first?
   <b>Data.</b> One month of FlyRank production search data (March 2026): 61,510 pages from 35 clients, with page behaviour from March 1&ndash;15 as inputs and March 16&ndash;31 as the outcome.
   <b>Method.</b> I compared a one-line rule (CTR under half the typical CTR at the page&rsquo;s position) with logistic regression and gradient boosting, holding out whole clients in validation.
   <b>Result.</b> Gradient boosting scored highest on ROC AUC (0.780, against 0.736 for logistic regression and 0.682 for the rule), but the rule ties many pages, which makes that comparison unfair to it, and at the top of the list all three were about equally precise (precision@100 of 0.98 against a base rate of 0.499).
@@ -90,7 +90,7 @@
 </nav>
 
 <h2 id="intro">1. Introduction and problem</h2>
-<p>Picture a reviewer with a list of 61,510 pages that all appear in search results often enough to matter. Rewriting one title and meta description takes real time. If the reviewer can only open a few hundred pages this month, which ones should come first?</p>
+<p>This paper comes from FlyRank&rsquo;s content-refresh problem: a content team maintains many published pages for many clients, and refreshing a page takes human time, so the team needs an order. Here is the version I studied. Picture a reviewer with a list of 61,510 pages that all appear in search results often enough to matter. Rewriting one title and meta description takes real time. If the reviewer can only open a few hundred pages this month, which ones should come first?</p>
 <p>A page&rsquo;s CTR depends heavily on where it ranks, so a low CTR alone is not a useful signal. In my March data, pooled CTR was 0.453% for positions 1&ndash;3, 0.330% for 4&ndash;10 and 0.336% for 11&ndash;20. Inside the 13 clients with at least 20 pages in each group, the top group beat the middle one for 10 of 13 clients and the middle beat the low group for 12 of 13. I therefore compare each page with the typical page at its own position.</p>
 <p>This paper asks a narrow question: <em>among pages with at least 100 impressions in the first half of March, can March 1&ndash;15 behaviour rank which pages will again be below their position group&rsquo;s median CTR in March 16&ndash;31?</em> The answer feeds a review order. It does not say what a page owner should change, or what a change would do.</p>
 
