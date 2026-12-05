@@ -1,0 +1,1090 @@
+{
+  "cells": [
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "view-in-github",
+        "colab_type": "text"
+      },
+      "source": [
+        "<a href=\"https://colab.research.google.com/github/nicklukekurian-web/flyrank-ml-internship/blob/main/work/notebooks/capstone.ipynb.\" target=\"_parent\"><img src=\"https://colab.research.google.com/assets/colab-badge.svg\" alt=\"Open In Colab\"/></a>"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "d1fbc1dc",
+      "metadata": {
+        "id": "d1fbc1dc"
+      },
+      "source": [
+        "# Capstone — mirrors your deployed research paper\n",
+        "\n",
+        "[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nicklukekurian-web/flyrank-ml-internship/blob/main/work/notebooks/capstone.ipynb?flush_cache=true)\n",
+        "\n",
+        "This skeleton is yours to fill. Work the sections **in order** — each one has a one-line hint. Simple words, honest numbers.\n",
+        "\n",
+        "> Working with an AI assistant? Tell it to read `skills/README.md` first and load the one skill this assignment names on its card."
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "f27dcd66",
+      "metadata": {
+        "id": "f27dcd66"
+      },
+      "source": [
+        "## 0. Setup: the same frame as ML-08 to ML-10\n",
+        "\n",
+        "This notebook rebuilds the numbers and charts on my deployed paper from the data, so the page and the notebook can be compared line by line. It uses the March 2026 slice only. The sealed June 2026 month is not touched. Charts are saved to `work/figures/`; the page and queue files stay out of git."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": 2,
+      "id": "e3459756",
+      "metadata": {
+        "colab": {
+          "base_uri": "https://localhost:8080/",
+          "height": 156,
+          "referenced_widgets": [
+            "f46ff986dce5456a8e11dd4a95a95a35",
+            "b29ba4d60689451b9925bc99b1fe67f1",
+            "10299fb138194809b79a73ef99ff02c7"
+          ]
+        },
+        "id": "e3459756",
+        "outputId": "55d63a83-6185-4553-8d82-75068d3a0c0b"
+      },
+      "outputs": [
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "outputs go to: /content/work/outputs\n",
+            "versions: python 3.13.18 | pandas 2.2.3 | scikit-learn 1.6.1 | seed 0\n"
+          ]
+        },
+        {
+          "output_type": "display_data",
+          "data": {
+            "text/plain": [
+              "FloatProgress(value=0.0, layout=Layout(width='auto'), style=ProgressStyle(bar_color='black'))"
+            ],
+            "application/vnd.jupyter.widget-view+json": {
+              "version_major": 2,
+              "version_minor": 0,
+              "model_id": "f46ff986dce5456a8e11dd4a95a95a35"
+            }
+          },
+          "metadata": {}
+        },
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "\n",
+            "pages in the modelling frame: 54,416 | clients: 34\n",
+            "share labelled 1, the base rate: 0.499\n",
+            "inputs: ['impressions_h1', 'ctr_h1', 'avg_position_h1', 'active_days_h1', 'ctr_ratio']\n"
+          ]
+        }
+      ],
+      "source": [
+        "# Setup: connect to the gated warehouse WITHOUT ever printing or pasting the token.\n",
+        "%pip -q install duckdb scikit-learn pandas pyarrow\n",
+        "import os, re, json, platform\n",
+        "from pathlib import Path\n",
+        "import duckdb\n",
+        "import numpy as np\n",
+        "import pandas as pd\n",
+        "import sklearn\n",
+        "from IPython.display import display\n",
+        "\n",
+        "def get_token():\n",
+        "    try:\n",
+        "        from google.colab import userdata      # Colab Secrets panel (key named HF_TOKEN)\n",
+        "        return userdata.get(\"HF_TOKEN\")\n",
+        "    except Exception:\n",
+        "        return os.environ.get(\"HF_TOKEN\")       # fallback: environment variable\n",
+        "\n",
+        "token = get_token()\n",
+        "assert token, \"Add HF_TOKEN as a Colab Secret (or env var). Never paste a token into a cell.\"\n",
+        "\n",
+        "con = duckdb.connect()\n",
+        "con.execute(f\"CREATE OR REPLACE SECRET hf (TYPE huggingface, TOKEN '{token}')\")\n",
+        "\n",
+        "BASE  = \"hf://datasets/FlyRank/internship-warehouse\"\n",
+        "MONTH = \"2026-03\"\n",
+        "SPLIT = \"DATE '2026-03-16'\"   # decision moment: before it = past half (inputs), on/after it = future half (label only)\n",
+        "REL   = f\"read_parquet('{BASE}/fact_content_daily_performance/month={MONTH}/*.parquet')\"\n",
+        "SEED  = 0                     # every random choice below uses this seed\n",
+        "\n",
+        "ROOT = next((p for p in [Path.cwd(), *Path.cwd().parents] if (p / \"skills\").exists()), Path.cwd())\n",
+        "OUT_DIR = ROOT / \"work\" / \"outputs\"\n",
+        "OUT_DIR.mkdir(parents=True, exist_ok=True)\n",
+        "print(\"outputs go to:\", OUT_DIR)\n",
+        "print(\"versions: python\", platform.python_version(), \"| pandas\", pd.__version__, \"| scikit-learn\", sklearn.__version__, \"| seed\", SEED)\n",
+        "\n",
+        "schema = con.sql(f\"DESCRIBE SELECT * FROM {REL}\").df()[[\"column_name\", \"column_type\"]]\n",
+        "names = list(schema.column_name)\n",
+        "def pick(*patterns):\n",
+        "    for p in patterns:\n",
+        "        hits = [c for c in names if re.fullmatch(p, c)]\n",
+        "        if hits:\n",
+        "            return hits[0]\n",
+        "    raise KeyError(f\"No column matches any of {patterns}. Columns are: {names}\")\n",
+        "\n",
+        "try:\n",
+        "    CLIENTS = f\"read_parquet('{BASE}/dim_clients.parquet')\"\n",
+        "    con.execute(f\"SELECT COUNT(*) FROM {CLIENTS}\").fetchall()\n",
+        "except Exception:\n",
+        "    CLIENTS = f\"read_parquet('{BASE}/dim_clients/*.parquet')\"\n",
+        "\n",
+        "C = dict(\n",
+        "    date    = pick(r\"report_date\"),\n",
+        "    client  = pick(r\"client_hash_id\"),\n",
+        "    content = pick(r\"content_hash_id\"),\n",
+        "    imp     = pick(r\"(gsc_)?impressions\"),\n",
+        "    clk     = pick(r\"(gsc_)?clicks\"),\n",
+        "    pos     = pick(r\"gsc_avg_position\", r\"(gsc_)?avg_position\"),\n",
+        ")\n",
+        "\n",
+        "# ---- the same slice as ML-04 and ML-07 --------------------------------------------------------\n",
+        "MIN_IMP = 100\n",
+        "LABEL   = \"below_median_h2\"\n",
+        "KEY     = [\"client_hash_id\", \"content_hash_id\"]\n",
+        "\n",
+        "frame_sql = f\"\"\"\n",
+        "WITH d AS (\n",
+        "    SELECT {C['client']}  AS client, {C['content']} AS content, {C['date']} AS day,\n",
+        "           {C['imp']} AS imp, {C['clk']} AS clk, {C['pos']} AS pos\n",
+        "    FROM {REL}\n",
+        "    WHERE {C['imp']} IS NOT NULL\n",
+        "),\n",
+        "h1 AS (   -- past half: March 1-15 (inputs)\n",
+        "    SELECT client, content,\n",
+        "           SUM(imp) AS impressions_h1,\n",
+        "           SUM(clk) AS clicks_h1,\n",
+        "           SUM(CASE WHEN pos > 0 THEN pos * imp END) / NULLIF(SUM(CASE WHEN pos > 0 THEN imp END), 0) AS avg_position_h1,\n",
+        "           COUNT(DISTINCT CASE WHEN imp > 0 THEN day END) AS active_days_h1\n",
+        "    FROM d WHERE day < {SPLIT} GROUP BY client, content\n",
+        "),\n",
+        "h2 AS (   -- future half: March 16-31 (label only)\n",
+        "    SELECT client, content, SUM(imp) AS impressions_h2, SUM(clk) AS clicks_h2\n",
+        "    FROM d WHERE day >= {SPLIT} GROUP BY client, content\n",
+        ")\n",
+        "SELECT h1.client AS client_hash_id, h1.content AS content_hash_id,\n",
+        "       h1.impressions_h1, h1.clicks_h1, h1.avg_position_h1, h1.active_days_h1,\n",
+        "       h2.impressions_h2, h2.clicks_h2\n",
+        "FROM h1 LEFT JOIN h2 USING (client, content)\n",
+        "WHERE h1.impressions_h1 >= {MIN_IMP}\n",
+        "  AND h1.avg_position_h1 BETWEEN 1 AND 20\n",
+        "  AND h1.client IN (\n",
+        "        SELECT client_hash_id FROM {CLIENTS}\n",
+        "        WHERE gsc_data_start <= DATE '{MONTH}-01'\n",
+        "  )\n",
+        "\"\"\"\n",
+        "raw = con.sql(frame_sql).df()\n",
+        "\n",
+        "decision = raw[KEY + [\"impressions_h1\", \"clicks_h1\", \"avg_position_h1\", \"active_days_h1\"]].copy()\n",
+        "future   = raw[KEY + [\"impressions_h2\", \"clicks_h2\"]].fillna(0).copy()\n",
+        "\n",
+        "decision[\"ctr_h1\"]       = decision.clicks_h1 / decision.impressions_h1 * 100\n",
+        "decision[\"pos_tier\"]     = np.floor(decision.avg_position_h1).clip(1, 20).astype(int)\n",
+        "decision[\"expected_ctr\"] = decision.groupby(\"pos_tier\").ctr_h1.transform(\"median\")\n",
+        "decision[\"ctr_ratio\"]    = np.where(decision.expected_ctr > 0, decision.ctr_h1 / decision.expected_ctr, np.nan)\n",
+        "\n",
+        "# Modelling frame: pages with a stable future CTR (the same frame as ML-08 to ML-10).\n",
+        "lab = decision.merge(future, on=KEY)\n",
+        "lab = lab[lab.impressions_h2 >= MIN_IMP].copy()\n",
+        "lab[\"ctr_h2\"]    = lab.clicks_h2 / lab.impressions_h2 * 100\n",
+        "lab[\"pos_group\"] = pd.cut(lab.avg_position_h1, [0, 3, 10, 20], labels=[1, 2, 3]).astype(int)\n",
+        "lab[LABEL]       = (lab.ctr_h2 < lab.groupby(\"pos_group\").ctr_h2.transform(\"median\")).astype(int)\n",
+        "lab = lab.dropna(subset=[\"ctr_ratio\"]).reset_index(drop=True)\n",
+        "\n",
+        "FEATURES = [\"impressions_h1\", \"ctr_h1\", \"avg_position_h1\", \"active_days_h1\", \"ctr_ratio\"]\n",
+        "assert not any((\"_h2\" in f) or (f == LABEL) or (f in KEY) for f in FEATURES), \"a future or label column is in FEATURES\"\n",
+        "\n",
+        "print(f\"\\npages in the modelling frame: {len(lab):,} | clients: {lab.client_hash_id.nunique()}\")\n",
+        "print(\"share labelled 1, the base rate:\", round(lab[LABEL].mean(), 3))\n",
+        "print(\"inputs:\", FEATURES)"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "f053d0ad",
+      "metadata": {
+        "id": "f053d0ad"
+      },
+      "source": [
+        "**Fixed row order.** DuckDB can return rows in a different order on each run, and gradient boosting and the top-K lists are sensitive to that. I sort both tables by page id once, so a rerun gives the same numbers."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": 3,
+      "id": "66a93c38",
+      "metadata": {
+        "colab": {
+          "base_uri": "https://localhost:8080/"
+        },
+        "id": "66a93c38",
+        "outputId": "90c50073-be09-4c31-cd07-08d5d2d37176"
+      },
+      "outputs": [
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "sorted: 61510 queue pages, 54416 checkable pages\n"
+          ]
+        }
+      ],
+      "source": [
+        "decision = decision.sort_values(KEY).reset_index(drop=True)\n",
+        "lab      = lab.sort_values(KEY).reset_index(drop=True)\n",
+        "print(\"sorted:\", len(decision), \"queue pages,\", len(lab), \"checkable pages\")"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "dd72ab7d",
+      "metadata": {
+        "id": "dd72ab7d"
+      },
+      "source": [
+        "## 1. Question\n",
+        "\n",
+        "**The problem.** A content team that maintains many published pages has to decide which ones to refresh first, and a refresh takes human time. This is the FlyRank content-refresh problem, in the version I studied.\n",
+        "\n",
+        "**The question.** Among pages with at least 100 search impressions in March 1-15, which are most likely to be below their position group's median click-through rate (CTR) again in March 16-31, so a person should look at their titles first?\n",
+        "\n",
+        "**The decision it supports.** The order in which a reviewer opens pages. It does not say what to change, and it does not say a change would add clicks."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": 4,
+      "id": "5ff1272f",
+      "metadata": {
+        "colab": {
+          "base_uri": "https://localhost:8080/"
+        },
+        "id": "5ff1272f",
+        "outputId": "995c1efb-603b-46fa-f38e-56b99ab1b63b"
+      },
+      "outputs": [
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "Question: which pages with >= 100 impressions in March 1-15 are likely to stay below their position group's median CTR in March 16-31?\n",
+            "Label: below_median_h2 (ctr_h2 below the median ctr_h2 of the page's position group, among pages with >= 100 impressions in March 16-31)\n",
+            "Decision supported: review order. Not a claim about what a change would do.\n"
+          ]
+        }
+      ],
+      "source": [
+        "print(\"Question: which pages with >= 100 impressions in March 1-15 are likely to stay below their position group's median CTR in March 16-31?\")\n",
+        "print(f\"Label: {LABEL} (ctr_h2 below the median ctr_h2 of the page's position group, among pages with >= {MIN_IMP} impressions in March 16-31)\")\n",
+        "print(\"Decision supported: review order. Not a claim about what a change would do.\")"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "4aa3ab8d",
+      "metadata": {
+        "id": "4aa3ab8d"
+      },
+      "source": [
+        "## 2. Data\n",
+        "\n",
+        "One monthly partition of the daily page-performance table from the FlyRank ML Internship dataset (gated release), joined to the client table to keep clients whose search history started on or before March 1. Pages and clients are hashed identifiers; none are printed. Inputs come from March 1-15, the outcome from March 16-31.\n",
+        "\n",
+        "The table below counts every page I lose on the way to the checkable pages, so none of the drops are hidden."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": 5,
+      "id": "0292cc24",
+      "metadata": {
+        "colab": {
+          "base_uri": "https://localhost:8080/"
+        },
+        "id": "0292cc24",
+        "outputId": "81ed8c7b-2254-4afc-c098-33d9e537eaa0"
+      },
+      "outputs": [
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "                                                        step  pages  clients\n",
+            "   Queue: >= 100 impressions and position 1-20 in March 1-15  61510     35.0\n",
+            "         Left out: fewer than 100 impressions in March 16-31   4090      NaN\n",
+            "Left out: position tier with typical CTR of 0 (no benchmark)   3004      NaN\n",
+            "                       Checkable pages (the modelling frame)  54416     34.0\n",
+            "\n",
+            "median CTR, dropped for low later impressions: 0.000% (n=4,090) vs kept: 0.196% (n=57,420)\n"
+          ]
+        }
+      ],
+      "source": [
+        "n_queue  = len(decision)\n",
+        "fut_ok   = decision.merge(future, on=KEY)\n",
+        "n_future = int((fut_ok.impressions_h2 >= MIN_IMP).sum())\n",
+        "n_lab    = len(lab)\n",
+        "frame_rows = [\n",
+        "    (\"Queue: >= 100 impressions and position 1-20 in March 1-15\", n_queue, decision.client_hash_id.nunique()),\n",
+        "    (\"Left out: fewer than 100 impressions in March 16-31\",        n_queue - n_future, None),\n",
+        "    (\"Left out: position tier with typical CTR of 0 (no benchmark)\", n_future - n_lab, None),\n",
+        "    (\"Checkable pages (the modelling frame)\",                      n_lab, lab.client_hash_id.nunique()),\n",
+        "]\n",
+        "print(pd.DataFrame(frame_rows, columns=[\"step\", \"pages\", \"clients\"]).to_string(index=False))\n",
+        "assert n_queue - (n_queue - n_future) - (n_future - n_lab) == n_lab\n",
+        "\n",
+        "# the dropped pages are not a random sample: show how they differ\n",
+        "kept = fut_ok[fut_ok.impressions_h2 >= MIN_IMP]\n",
+        "drop = fut_ok[fut_ok.impressions_h2 < MIN_IMP]\n",
+        "print(f\"\\nmedian CTR, dropped for low later impressions: {drop.ctr_h1.median():.3f}% (n={len(drop):,}) vs kept: {kept.ctr_h1.median():.3f}% (n={len(kept):,})\")"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "c5eb3368",
+      "metadata": {
+        "id": "c5eb3368"
+      },
+      "source": [
+        "## 3. Methodology\n",
+        "\n",
+        "**Assumptions.** CTR depends heavily on rank, so each page is compared with the typical page at its own position. The March 16-31 half behaves like a future the model has not seen.\n",
+        "\n",
+        "**Features (March 1-15 only).** impressions, CTR, average position, active days, and `ctr_ratio` (the page's CTR divided by the typical CTR at its integer position tier).\n",
+        "\n",
+        "**Label.** `below_median_h2`: CTR in March 16-31 below the median of its position group (positions 1-3, 4-10, 11-20), among pages with at least 100 later impressions. Base rate is about 0.5 by construction.\n",
+        "\n",
+        "**Baseline.** The ML-07 rule: flagged when `ctr_ratio` is under 0.5; score is the clicks missing against the typical CTR, else 0. About 62% of pages score 0, so the rule has many ties.\n",
+        "\n",
+        "**Validation design.** `GroupKFold` with 5 folds by client, so no client is in both training and test. The typical-CTR benchmark inside the features comes from the training clients only. Seed 0.\n",
+        "\n",
+        "**Leakage checks.** A control that deliberately includes a future column should score near 1.0 (a result that shows the check can see leakage); shuffled labels should score near 0.5."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": 6,
+      "id": "ea3ef086",
+      "metadata": {
+        "colab": {
+          "base_uri": "https://localhost:8080/"
+        },
+        "id": "ea3ef086",
+        "outputId": "e5b5b4b5-6070-4174-8ed5-33164981ff6f"
+      },
+      "outputs": [
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "leak control AUC (a future column is included on purpose): 1.000\n",
+            "shuffled-label AUC: 0.480  (about 0.5 is expected; a value a little under 0.5 can happen when whole clients are held out)\n",
+            "fold AUCs, gradient boosting vs logistic regression (fold-safe benchmark):\n",
+            "  fold 1: gb 0.780   lr 0.736\n",
+            "  fold 2: gb 0.740   lr 0.698\n",
+            "  fold 3: gb 0.784   lr 0.738\n",
+            "  fold 4: gb 0.800   lr 0.748\n",
+            "  fold 5: gb 0.803   lr 0.757\n"
+          ]
+        }
+      ],
+      "source": [
+        "from sklearn.model_selection import GroupKFold, KFold\n",
+        "from sklearn.ensemble import HistGradientBoostingClassifier\n",
+        "from sklearn.linear_model import LogisticRegression\n",
+        "from sklearn.pipeline import make_pipeline\n",
+        "from sklearn.preprocessing import StandardScaler\n",
+        "from sklearn.metrics import roc_auc_score\n",
+        "\n",
+        "N_FOLDS, FLAG_RATIO = 5, 0.5\n",
+        "KS = (10, 50, 100)\n",
+        "y         = lab[LABEL].to_numpy()\n",
+        "groups    = lab.client_hash_id.to_numpy()\n",
+        "imp_lab   = lab.impressions_h1.to_numpy()\n",
+        "base_rate = float(y.mean())\n",
+        "\n",
+        "def tier_medians(df):\n",
+        "    return df.groupby(\"pos_tier\").ctr_h1.median(), float(df.ctr_h1.median())\n",
+        "\n",
+        "def ratio_with(med, fb, df):\n",
+        "    exp = df.pos_tier.map(med).fillna(fb)\n",
+        "    return exp.to_numpy(), np.where(exp > 0, df.ctr_h1 / exp, 1.0)\n",
+        "\n",
+        "def make_lr(): return make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000))\n",
+        "def make_gb(): return HistGradientBoostingClassifier(random_state=SEED)\n",
+        "\n",
+        "def run_cv(splits, features=FEATURES, fold_safe=True, make=make_gb, labels=None):\n",
+        "    \"\"\"Out-of-fold scores. fold_safe=True recomputes the typical-CTR benchmark (and ctr_ratio) from training clients only.\"\"\"\n",
+        "    out = np.zeros(len(lab)); yy = y if labels is None else labels\n",
+        "    for tr, te in splits:\n",
+        "        d_tr, d_te = lab.iloc[tr].copy(), lab.iloc[te].copy()\n",
+        "        if fold_safe:\n",
+        "            med, fb = tier_medians(d_tr)\n",
+        "            _, d_tr[\"ctr_ratio\"] = ratio_with(med, fb, d_tr)\n",
+        "            _, d_te[\"ctr_ratio\"] = ratio_with(med, fb, d_te)\n",
+        "        m = make().fit(d_tr[features], yy[tr])\n",
+        "        out[te] = m.predict_proba(d_te[features])[:, 1]\n",
+        "    return out\n",
+        "\n",
+        "grouped = list(GroupKFold(n_splits=N_FOLDS).split(lab, groups=groups))\n",
+        "random_ = list(KFold(n_splits=N_FOLDS, shuffle=True, random_state=SEED).split(lab))\n",
+        "\n",
+        "# the ML-07 rule, with the benchmark over all pages (as shipped) and from training clients only (the fair check)\n",
+        "rule_all = np.where(lab.ctr_ratio < FLAG_RATIO,\n",
+        "                    np.clip(lab.expected_ctr / 100 * lab.impressions_h1 - lab.clicks_h1, 0, None), 0.0)\n",
+        "rule_fs = np.zeros(len(lab))\n",
+        "for tr, te in grouped:\n",
+        "    med, fb = tier_medians(lab.iloc[tr]); d = lab.iloc[te]\n",
+        "    exp, ratio = ratio_with(med, fb, d)\n",
+        "    miss = np.clip(exp / 100 * d.impressions_h1.to_numpy() - d.clicks_h1.to_numpy(), 0, None)\n",
+        "    rule_fs[te] = np.where((ratio < FLAG_RATIO) & (d.impressions_h1.to_numpy() >= MIN_IMP), miss, 0.0)\n",
+        "\n",
+        "scores = {\n",
+        "    \"lr_random\":    run_cv(random_,  fold_safe=False, make=make_lr),\n",
+        "    \"gb_random\":    run_cv(random_,  fold_safe=False, make=make_gb),\n",
+        "    \"lr_grouped\":   run_cv(grouped,  fold_safe=False, make=make_lr),\n",
+        "    \"gb_grouped\":   run_cv(grouped,  fold_safe=False, make=make_gb),\n",
+        "    \"lr_foldsafe\":  run_cv(grouped,  fold_safe=True,  make=make_lr),\n",
+        "    \"gb_foldsafe\":  run_cv(grouped,  fold_safe=True,  make=make_gb),\n",
+        "}\n",
+        "auc = {k: roc_auc_score(y, v) for k, v in scores.items()}\n",
+        "auc[\"rule_all\"], auc[\"rule_fs\"] = roc_auc_score(y, rule_all), roc_auc_score(y, rule_fs)\n",
+        "\n",
+        "# leakage checks\n",
+        "leak = lab.copy(); leak[\"leak_ctr_h2\"] = leak.ctr_h2\n",
+        "leak_scores = np.zeros(len(lab))\n",
+        "for tr, te in grouped:\n",
+        "    m = make_gb().fit(leak.iloc[tr][FEATURES + [\"leak_ctr_h2\"]], y[tr])\n",
+        "    leak_scores[te] = m.predict_proba(leak.iloc[te][FEATURES + [\"leak_ctr_h2\"]])[:, 1]\n",
+        "rng = np.random.default_rng(SEED)\n",
+        "shuf = run_cv(grouped, fold_safe=True, make=make_gb, labels=rng.permutation(y))\n",
+        "print(f\"leak control AUC (a future column is included on purpose): {roc_auc_score(y, leak_scores):.3f}\")\n",
+        "print(f\"shuffled-label AUC: {roc_auc_score(y, shuf):.3f}  (about 0.5 is expected; a value a little under 0.5 can happen when whole clients are held out)\")\n",
+        "print(\"fold AUCs, gradient boosting vs logistic regression (fold-safe benchmark):\")\n",
+        "for i, (tr, te) in enumerate(grouped):\n",
+        "    print(f\"  fold {i+1}: gb {roc_auc_score(y[te], scores['gb_foldsafe'][te]):.3f}   lr {roc_auc_score(y[te], scores['lr_foldsafe'][te]):.3f}\")"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "cd223c84",
+      "metadata": {
+        "id": "cd223c84"
+      },
+      "source": [
+        "## 4. Results (vs baseline)\n",
+        "\n",
+        "Same pages, same folds, base rate next to every number. A dash would mean \"not computed\"; every cell below is computed. Read AUC with care for the rule: it gives a score of 0 to many pages, and those ties make AUC a weak yardstick for it. Precision@K asks the question a reviewer cares about: of the first K pages, how many stayed below the median?"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": 7,
+      "id": "a2aa5eb4",
+      "metadata": {
+        "colab": {
+          "base_uri": "https://localhost:8080/"
+        },
+        "id": "a2aa5eb4",
+        "outputId": "86e001ed-f285-4a6f-cef1-98a17b971d12"
+      },
+      "outputs": [
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "checkable pages: 54,416 | clients: 34 | base rate: 0.499\n",
+            "                                                                   ROC AUC  precision@10  precision@50  precision@100\n",
+            "ML-07 rule (benchmark over all pages)                                0.677           1.0          0.96           0.98\n",
+            "ML-07 rule (benchmark from training clients only)                    0.682           0.8          0.92           0.96\n",
+            "Logistic regression (grouped, fold-safe)                             0.736           0.6          0.66           0.73\n",
+            "Gradient boosting (grouped, fold-safe)                               0.780           1.0          0.98           0.98\n",
+            "Playbook order: clicks missing x model score (grouped, fold-safe)      NaN           1.0          0.98           0.98\n",
+            "\n",
+            "bootstrap over clients (200 draws): GB minus LR AUC +0.045 (95% +0.041 to +0.051)\n",
+            "                                    GB minus rule precision@100 +0.028 (95% +0.000 to +0.070)\n"
+          ]
+        }
+      ],
+      "source": [
+        "def p_at(s, k):\n",
+        "    order = np.lexsort((-imp_lab, -s))\n",
+        "    return float(y[order[:k]].mean())\n",
+        "\n",
+        "table = pd.DataFrame({\n",
+        "    \"ROC AUC\": {\"ML-07 rule (benchmark over all pages)\": auc[\"rule_all\"],\n",
+        "                \"ML-07 rule (benchmark from training clients only)\": auc[\"rule_fs\"],\n",
+        "                \"Logistic regression (grouped, fold-safe)\": auc[\"lr_foldsafe\"],\n",
+        "                \"Gradient boosting (grouped, fold-safe)\": auc[\"gb_foldsafe\"]}})\n",
+        "# playbook order = clicks missing x model score, for flagged pages (the order used in section 6)\n",
+        "flag_lab = ((lab.ctr_ratio < FLAG_RATIO) & (lab.impressions_h1 >= MIN_IMP)).to_numpy()\n",
+        "clicks_missing_lab = np.clip(lab.expected_ctr / 100 * lab.impressions_h1 - lab.clicks_h1, 0, None).to_numpy()\n",
+        "play = np.where(flag_lab, clicks_missing_lab * scores[\"gb_foldsafe\"], 0.0)\n",
+        "table.loc[\"Playbook order: clicks missing x model score (grouped, fold-safe)\"] = [np.nan]\n",
+        "srcs = [rule_all, rule_fs, scores[\"lr_foldsafe\"], scores[\"gb_foldsafe\"], play]\n",
+        "for k in KS:\n",
+        "    table[f\"precision@{k}\"] = [p_at(s, k) for s in srcs]\n",
+        "print(f\"checkable pages: {len(lab):,} | clients: {lab.client_hash_id.nunique()} | base rate: {base_rate:.3f}\")\n",
+        "print(table.round(3).to_string())\n",
+        "\n",
+        "# does the gap between models hold up across clients? bootstrap over clients\n",
+        "rng = np.random.default_rng(SEED)\n",
+        "cl = np.unique(groups); idx_by = {c: np.where(groups == c)[0] for c in cl}\n",
+        "d_auc, d_p100 = [], []\n",
+        "for _ in range(200):\n",
+        "    pick_ = np.concatenate([idx_by[c] for c in rng.choice(cl, len(cl), replace=True)])\n",
+        "    yb = y[pick_]\n",
+        "    if yb.min() == yb.max(): continue\n",
+        "    d_auc.append(roc_auc_score(yb, scores[\"gb_foldsafe\"][pick_]) - roc_auc_score(yb, scores[\"lr_foldsafe\"][pick_]))\n",
+        "    def pk(s, k=100):\n",
+        "        o = np.lexsort((-imp_lab[pick_], -s[pick_])); return yb[o[:k]].mean()\n",
+        "    d_p100.append(pk(scores[\"gb_foldsafe\"]) - pk(rule_fs))\n",
+        "lo, hi = np.percentile(d_auc, [2.5, 97.5]); lo2, hi2 = np.percentile(d_p100, [2.5, 97.5])\n",
+        "print(f\"\\nbootstrap over clients (200 draws): GB minus LR AUC {np.mean(d_auc):+.3f} (95% {lo:+.3f} to {hi:+.3f})\")\n",
+        "print(f\"                                    GB minus rule precision@100 {np.mean(d_p100):+.3f} (95% {lo2:+.3f} to {hi2:+.3f})\")"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "79dbbaa2",
+      "metadata": {
+        "id": "79dbbaa2"
+      },
+      "source": [
+        "**What the results told me:** Gradient boosting led on AUC at 0.780, ahead of logistic regression at 0.736 and the rule at 0.682, and the gap over logistic regression held across clients (+0.045, 95% interval +0.041 to +0.051). At the top of the list the scorers are close: precision@50 is 0.98 for boosting and for the playbook order against 0.96 for the rule as shipped (0.92 with the benchmark from training clients only), and precision@100 is 0.98 for all three, against a base rate of 0.499. The boosting-minus-rule gap at the top 100 is +0.028 with an interval from 0.000 to +0.070, so I do not treat it as a clear gap. The leak control scored 1.000, which shows the check can see leakage, and shuffled labels scored 0.480, close to chance."
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "80fb51f9",
+      "metadata": {
+        "id": "80fb51f9"
+      },
+      "source": [
+        "## 5. Limitations\n",
+        "\n",
+        "**What this work cannot claim.** It is one month of data, one split (March 1-15 against March 16-31), and 34 clients. The label is relative: below the median of its own position group, so about half of all pages are positives by construction. The strong top-of-list precision partly reflects that CTR stays similar from one half-month to the next for the same page. The work ranks pages for review. It does not show that a title change would raise clicks; that needs a controlled test.\n",
+        "\n",
+        "The code below checks two things I would otherwise only assert: whether one client drives the result, and what the main input family carries."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": 8,
+      "id": "c2211b54",
+      "metadata": {
+        "colab": {
+          "base_uri": "https://localhost:8080/"
+        },
+        "id": "c2211b54",
+        "outputId": "db974bee-f169-46f8-d079-2c813d661556"
+      },
+      "outputs": [
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "largest client holds 26.9% of checkable pages\n",
+            "without it: base rate 0.483; GB precision@50 0.980, @100 0.980\n",
+            "  all five inputs                  AUC 0.780\n",
+            "  without ctr_ratio                AUC 0.780\n",
+            "  without active_days_h1           AUC 0.779\n",
+            "  without ctr_h1                   AUC 0.780\n",
+            "  without avg_position_h1          AUC 0.774\n",
+            "  without impressions_h1           AUC 0.745\n",
+            "  without ctr_h1 AND ctr_ratio     AUC 0.604\n"
+          ]
+        }
+      ],
+      "source": [
+        "# does one client drive the result?\n",
+        "share = lab.groupby(\"client_hash_id\").size().sort_values(ascending=False)\n",
+        "top_client = share.index[0]\n",
+        "print(f\"largest client holds {share.iloc[0] / len(lab):.1%} of checkable pages\")\n",
+        "keep = (groups != top_client)\n",
+        "def p_at_sub(s, k, m):\n",
+        "    o = np.lexsort((-imp_lab[m], -s[m])); return float(y[m][o[:k]].mean())\n",
+        "print(f\"without it: base rate {y[keep].mean():.3f}; GB precision@50 {p_at_sub(scores['gb_foldsafe'], 50, keep):.3f}, @100 {p_at_sub(scores['gb_foldsafe'], 100, keep):.3f}\")\n",
+        "\n",
+        "# where does the signal come from? drop one input, then both CTR inputs\n",
+        "drops = {\"all five inputs\": FEATURES}\n",
+        "for f in [\"ctr_ratio\", \"active_days_h1\", \"ctr_h1\", \"avg_position_h1\", \"impressions_h1\"]:\n",
+        "    drops[f\"without {f}\"] = [x for x in FEATURES if x != f]\n",
+        "drops[\"without ctr_h1 AND ctr_ratio\"] = [x for x in FEATURES if x not in (\"ctr_h1\", \"ctr_ratio\")]\n",
+        "drop_auc = {name: roc_auc_score(y, run_cv(grouped, features=fs, fold_safe=True, make=make_gb)) for name, fs in drops.items()}\n",
+        "for k, v in drop_auc.items(): print(f\"  {k:32s} AUC {v:.3f}\")"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "64036c93",
+      "metadata": {
+        "id": "64036c93"
+      },
+      "source": [
+        "**Limits in my own words:** This is one month, one split and 34 clients, so I cannot say the ranking holds in other months or for other clients. The label is relative to a page's position group, so about half of all pages are positives, and the strong top-of-list precision partly reflects that a page's CTR tends to stay similar from one half-month to the next. The ranking does not show that changing a title would raise clicks; that needs a controlled test. The two checks above cover two risks: the largest client holds 26.9% of the pages, and without it precision@50 and @100 were both 0.980 against a base rate of 0.483; and removing both CTR inputs drops AUC from 0.780 to 0.604, so the signal sits in those inputs and not in the choice of model."
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "6318071c",
+      "metadata": {
+        "id": "6318071c"
+      },
+      "source": [
+        "## 6. Ranked recommendations\n",
+        "\n",
+        "The action playbook: eligible pages are the ML-07 flag (at least 100 impressions and `ctr_ratio` under 0.5). The queue is ordered by `clicks_missing x model_score`, where the score is out-of-fold for checkable pages. Each page gets one reason code and one action. The 5,000 / 5 cut-offs are my judgment from the ML-07 top-10 review, not tuned on the label."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": 9,
+      "id": "1610ae6d",
+      "metadata": {
+        "colab": {
+          "base_uri": "https://localhost:8080/"
+        },
+        "id": "1610ae6d",
+        "outputId": "c2669ea2-0b3c-4bfc-ab08-1215c0aa81f2"
+      },
+      "outputs": [
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "queue: 61,510 pages | eligible: 23,130 (37.6%) | base rate among checkable: 0.499\n",
+            "                                      pages  checkable  share_below_median                                                   action\n",
+            "reason_code                                                                                                                        \n",
+            "near_zero_clicks_on_high_impressions    377        375               0.931  Check Search Console and the live result before editing\n",
+            "ctr_below_position_norm               22753      19897               0.729                        Review title and meta description\n",
+            "none                                  29920      29061               0.368                                                  Monitor\n",
+            "ranks_on_page_2                        8460       5083               0.319                                 Monitor ranking (page 2)\n",
+            "\n",
+            "top 10 (page ids shortened, no raw ids shown):\n",
+            "  #1  ...d15f24  ctr_below_position_norm  | 73,639 impressions, 18 clicks, CTR 0.02% vs 0.28% typical at position 2.9\n",
+            "  #2  ...6668e3  near_zero_clicks_on_high_impressions  | 58,553 impressions, 1 clicks, CTR 0.00% vs 0.22% typical at position 4.8\n",
+            "  #3  ...0afc2d  ctr_below_position_norm  | 49,619 impressions, 8 clicks, CTR 0.02% vs 0.25% typical at position 9.8\n",
+            "  #4  ...ae744a  ctr_below_position_norm  | 86,860 impressions, 51 clicks, CTR 0.06% vs 0.18% typical at position 6.0\n",
+            "  #5  ...6e7c8d  ctr_below_position_norm  | 52,378 impressions, 18 clicks, CTR 0.03% vs 0.22% typical at position 4.7\n",
+            "  #6  ...ec072d  ctr_below_position_norm  | 46,199 impressions, 11 clicks, CTR 0.02% vs 0.18% typical at position 5.3\n",
+            "  #7  ...0ddd72  ctr_below_position_norm  | 29,485 impressions, 12 clicks, CTR 0.04% vs 0.26% typical at position 4.0\n",
+            "  #8  ...3fca87  ctr_below_position_norm  | 55,680 impressions, 15 clicks, CTR 0.03% vs 0.14% typical at position 6.7\n",
+            "  #9  ...ab3178  near_zero_clicks_on_high_impressions  | 27,715 impressions, 0 clicks, CTR 0.00% vs 0.22% typical at position 4.4\n",
+            "  #10  ...1eb683  ctr_below_position_norm  | 33,020 impressions, 14 clicks, CTR 0.04% vs 0.21% typical at position 1.6\n"
+          ]
+        }
+      ],
+      "source": [
+        "VERIFY_IMP, VERIFY_CLICKS = 5000, 5\n",
+        "q = decision.copy()\n",
+        "q = q.merge(lab[KEY].assign(model_score=scores[\"gb_foldsafe\"], checkable=True), on=KEY, how=\"left\")\n",
+        "q[\"checkable\"] = q.checkable.eq(True)\n",
+        "# pages I cannot check get the average of five fold models trained on the training clients' benchmark\n",
+        "rest = ~q.checkable\n",
+        "avg = np.zeros(int(rest.sum()))\n",
+        "for tr, _ in grouped:\n",
+        "    med, fb = tier_medians(lab.iloc[tr]); d = q.loc[rest].copy()\n",
+        "    _, d[\"ctr_ratio\"] = ratio_with(med, fb, d)\n",
+        "    m = make_gb().fit(lab.iloc[tr].assign(ctr_ratio=ratio_with(med, fb, lab.iloc[tr])[1])[FEATURES], y[tr])\n",
+        "    avg += m.predict_proba(d[FEATURES])[:, 1] / N_FOLDS\n",
+        "q.loc[rest, \"model_score\"] = avg\n",
+        "\n",
+        "flag = ((q.ctr_ratio < FLAG_RATIO) & (q.impressions_h1 >= MIN_IMP)).to_numpy()\n",
+        "q[\"clicks_missing\"] = np.clip(q.expected_ctr / 100 * q.impressions_h1 - q.clicks_h1, 0, None)\n",
+        "q[\"priority\"] = np.where(flag, q.clicks_missing * q.model_score, 0.0)\n",
+        "verify = flag & (q.impressions_h1 >= VERIFY_IMP).to_numpy() & (q.clicks_h1 <= VERIFY_CLICKS).to_numpy()\n",
+        "title  = flag & ~verify\n",
+        "page2  = ~flag & (q.avg_position_h1 >= 10).to_numpy()\n",
+        "q[\"reason_code\"] = np.select([verify, title, page2],\n",
+        "                             [\"near_zero_clicks_on_high_impressions\", \"ctr_below_position_norm\", \"ranks_on_page_2\"], \"none\")\n",
+        "q[\"action\"] = np.select([verify, title, page2],\n",
+        "                        [\"Check Search Console and the live result before editing\", \"Review title and meta description\",\n",
+        "                         \"Monitor ranking (page 2)\"], \"Monitor\")\n",
+        "q = q.sort_values([\"priority\", \"model_score\", \"impressions_h1\"], ascending=False, kind=\"mergesort\").reset_index(drop=True)\n",
+        "q[\"rank\"] = q.index + 1\n",
+        "\n",
+        "chk = q[q.checkable].merge(lab[KEY + [LABEL]], on=KEY)\n",
+        "reasons = (q.groupby(\"reason_code\").agg(pages=(\"rank\", \"size\"))\n",
+        "             .join(chk.groupby(\"reason_code\")[LABEL].agg(checkable=\"size\", share_below_median=\"mean\")))\n",
+        "reasons[\"action\"] = q.groupby(\"reason_code\").action.first()\n",
+        "print(f\"queue: {len(q):,} pages | eligible: {int(flag.sum()):,} ({flag.mean():.1%}) | base rate among checkable: {base_rate:.3f}\")\n",
+        "print(reasons.round(3).sort_values(\"share_below_median\", ascending=False).to_string())\n",
+        "print(\"\\ntop 10 (page ids shortened, no raw ids shown):\")\n",
+        "for r in q.head(10).itertuples():\n",
+        "    print(f\"  #{r.rank}  ...{r.content_hash_id[-6:]}  {r.reason_code}  | {int(r.impressions_h1):,} impressions, {int(r.clicks_h1)} clicks, CTR {r.ctr_h1:.2f}% vs {r.expected_ctr:.2f}% typical at position {r.avg_position_h1:.1f}\")"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "90582c12",
+      "metadata": {
+        "id": "90582c12"
+      },
+      "source": [
+        "**Recommendations in my own words:** Work the queue from the top, and start with the pages flagged `near_zero_clicks_on_high_impressions`: check Search Console and the live result first, because almost no clicks on tens of thousands of impressions looks more like a measurement or search-feature problem than a title problem. For the other flagged pages, review the title and meta description, and read the review flags (low clicks, page 2, short burst) as signs the number is less reliable. Pages on page 2 that are not flagged are for monitoring only; they stayed low less often than the base rate (0.319 against 0.499). The queue is decision support for review order. It must not be used to promise that a change will add clicks, or to edit pages without a person checking them first."
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "02575811",
+      "metadata": {
+        "id": "02575811"
+      },
+      "source": [
+        "## 7. Artifacts the paper embeds\n",
+        "\n",
+        "Four charts, one message each, built from the numbers above. They are saved to `work/figures/`. The paper's page uses these images; if they differ from the ones on the page, the page needs an update."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": 10,
+      "id": "ffbc6f07",
+      "metadata": {
+        "colab": {
+          "base_uri": "https://localhost:8080/",
+          "height": 73
+        },
+        "id": "ffbc6f07",
+        "outputId": "9f39f428-30a3-4988-a79d-be636c4fb686"
+      },
+      "outputs": [
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "saved 4 figures to /content/work/figures and a numbers-only receipt to /content/work/outputs/capstone_metrics.json\n",
+            "AUC by validation design: {'lr_random': 0.744, 'gb_random': 0.789, 'lr_grouped': 0.737, 'gb_grouped': 0.78, 'lr_foldsafe': 0.736, 'gb_foldsafe': 0.78, 'rule_all': 0.677, 'rule_fs': 0.682}\n"
+          ]
+        },
+        {
+          "output_type": "display_data",
+          "data": {
+            "text/plain": [
+              "<IPython.core.display.Javascript object>"
+            ],
+            "application/javascript": [
+              "\n",
+              "    async function download(id, filename, size) {\n",
+              "      if (!google.colab.kernel.accessAllowed) {\n",
+              "        return;\n",
+              "      }\n",
+              "      const div = document.createElement('div');\n",
+              "      const label = document.createElement('label');\n",
+              "      label.textContent = `Downloading \"${filename}\": `;\n",
+              "      div.appendChild(label);\n",
+              "      const progress = document.createElement('progress');\n",
+              "      progress.max = size;\n",
+              "      div.appendChild(progress);\n",
+              "      document.body.appendChild(div);\n",
+              "\n",
+              "      const buffers = [];\n",
+              "      let downloaded = 0;\n",
+              "\n",
+              "      const channel = await google.colab.kernel.comms.open(id);\n",
+              "      // Send a message to notify the kernel that we're ready.\n",
+              "      channel.send({})\n",
+              "\n",
+              "      for await (const message of channel.messages) {\n",
+              "        // Send a message to notify the kernel that we're ready.\n",
+              "        channel.send({})\n",
+              "        if (message.buffers) {\n",
+              "          for (const buffer of message.buffers) {\n",
+              "            buffers.push(buffer);\n",
+              "            downloaded += buffer.byteLength;\n",
+              "            progress.value = downloaded;\n",
+              "          }\n",
+              "        }\n",
+              "      }\n",
+              "      const blob = new Blob(buffers, {type: 'application/binary'});\n",
+              "      const a = document.createElement('a');\n",
+              "      a.href = window.URL.createObjectURL(blob);\n",
+              "      a.download = filename;\n",
+              "      div.appendChild(a);\n",
+              "      a.click();\n",
+              "      div.remove();\n",
+              "    }\n",
+              "  "
+            ]
+          },
+          "metadata": {}
+        },
+        {
+          "output_type": "display_data",
+          "data": {
+            "text/plain": [
+              "<IPython.core.display.Javascript object>"
+            ],
+            "application/javascript": [
+              "download(\"download_752bf64a-8fbd-414a-bf5d-d78ce0b23489\", \"capstone_artifacts.zip\", 159361)"
+            ]
+          },
+          "metadata": {}
+        }
+      ],
+      "source": [
+        "import matplotlib\n",
+        "matplotlib.use(\"Agg\")\n",
+        "import matplotlib.pyplot as plt\n",
+        "FIG_DIR = ROOT / \"work\" / \"figures\"; FIG_DIR.mkdir(parents=True, exist_ok=True)\n",
+        "GREY, ORANGE, BLUE, RED = \"#9aa0ab\", \"#E69F00\", \"#0072B2\", \"#B5500C\"\n",
+        "\n",
+        "def clean(ax):\n",
+        "    for s in (\"top\", \"right\"): ax.spines[s].set_visible(False)\n",
+        "\n",
+        "# Fig 1: precision@K, rule vs model alone vs playbook order, against the base rate\n",
+        "q_idx = play\n",
+        "sets = [(\"ML-07 rule\", rule_all, GREY), (\"model alone\", scores[\"gb_foldsafe\"], ORANGE), (\"playbook order\", q_idx, BLUE)]\n",
+        "fig, ax = plt.subplots(figsize=(7.5, 4.4)); w = 0.26\n",
+        "for j, (name, s, col) in enumerate(sets):\n",
+        "    vals = [p_at(s, k) for k in KS]\n",
+        "    b = ax.bar(np.arange(3) + (j - 1) * w, vals, w, color=col, label=name)\n",
+        "    for x, v in zip(np.arange(3) + (j - 1) * w, vals): ax.text(x, v + 0.01, f\"{v:.2f}\", ha=\"center\", fontsize=8)\n",
+        "ax.axhline(base_rate, color=\"black\", ls=\"--\", lw=1, label=f\"base rate {base_rate:.3f}\")\n",
+        "ax.set_xticks(range(3)); ax.set_xticklabels([f\"top {k}\" for k in KS]); ax.set_ylim(0, 1.1)\n",
+        "ax.set_ylabel(\"share still below the median CTR\\nin March 16-31\"); clean(ax)\n",
+        "ax.legend(loc=\"upper center\", bbox_to_anchor=(0.5, -0.1), ncol=4, frameon=False, fontsize=8)\n",
+        "fig.tight_layout(); fig.savefig(FIG_DIR / \"fig1_precision.png\", dpi=160); plt.show()\n",
+        "\n",
+        "# Fig 2: AUC under three validation designs\n",
+        "fig, ax = plt.subplots(figsize=(7.5, 4.4)); w = 0.35\n",
+        "names = [\"Random split\\nof pages\", \"Grouped by client\", \"Grouped by client +\\nbenchmark from\\ntraining clients only\"]\n",
+        "lr_v = [auc[\"lr_random\"], auc[\"lr_grouped\"], auc[\"lr_foldsafe\"]]; gb_v = [auc[\"gb_random\"], auc[\"gb_grouped\"], auc[\"gb_foldsafe\"]]\n",
+        "for j, (vals, col, nm) in enumerate([(lr_v, ORANGE, \"logistic regression\"), (gb_v, BLUE, \"gradient boosting\")]):\n",
+        "    xs = np.arange(3) + (j - 0.5) * w\n",
+        "    ax.bar(xs, vals, w, color=col, label=nm)\n",
+        "    for x, v in zip(xs, vals): ax.text(x, v + 0.005, f\"{v:.3f}\", ha=\"center\", fontsize=8)\n",
+        "ax.axhline(auc[\"rule_fs\"], color=GREY, lw=1.5, label=f\"ML-07 rule, last setting ({auc['rule_fs']:.3f})\")\n",
+        "ax.axhline(0.5, color=\"black\", ls=\"--\", lw=1, label=\"chance (0.5)\")\n",
+        "ax.set_ylim(0.45, max(lr_v + gb_v) + 0.06); ax.set_xticks(range(3)); ax.set_xticklabels(names, fontsize=8); ax.set_ylabel(\"ROC AUC\"); clean(ax)\n",
+        "ax.legend(loc=\"upper center\", bbox_to_anchor=(0.5, -0.22), ncol=2, frameon=False, fontsize=8)\n",
+        "fig.tight_layout(); fig.savefig(FIG_DIR / \"fig2_auc_designs.png\", dpi=160); plt.show()\n",
+        "\n",
+        "# Fig 3: drop-one AUC\n",
+        "fig, ax = plt.subplots(figsize=(7.5, 4.4))\n",
+        "items = list(drop_auc.items())[::-1]\n",
+        "ax.barh([n for n, _ in items], [v for _, v in items],\n",
+        "        color=[BLUE if n == \"all five inputs\" else RED if \"AND\" in n else GREY for n, _ in items])\n",
+        "for i, (_, v) in enumerate(items): ax.text(v + 0.004, i, f\"{v:.3f}\", va=\"center\", fontsize=8)\n",
+        "ax.axvline(0.5, color=\"black\", ls=\"--\", lw=1); ax.set_xlim(0.45, max(drop_auc.values()) + 0.07)\n",
+        "ax.set_xlabel(\"ROC AUC, grouped by client (out-of-fold)\"); clean(ax)\n",
+        "fig.tight_layout(); fig.savefig(FIG_DIR / \"fig3_drop_one.png\", dpi=160); plt.show()\n",
+        "\n",
+        "# Fig 4: share below median by reason code\n",
+        "rc = reasons.sort_values(\"share_below_median\")\n",
+        "fig, ax = plt.subplots(figsize=(7.5, 4.0))\n",
+        "ax.barh([f\"{i}  (n={int(n):,})\" for i, n in zip(rc.index, rc.checkable)], rc.share_below_median,\n",
+        "        color=[RED if i.startswith(\"near_zero\") else BLUE if i.startswith(\"ctr_below\") else GREY for i in rc.index])\n",
+        "for i, v in enumerate(rc.share_below_median): ax.text(v + 0.01, i, f\"{v:.3f}\", va=\"center\", fontsize=8)\n",
+        "ax.axvline(base_rate, color=\"black\", ls=\"--\", lw=1); ax.set_xlim(0, 1.1)\n",
+        "ax.set_xlabel(\"share still below median CTR, March 16-31\"); clean(ax)\n",
+        "fig.tight_layout(); fig.savefig(FIG_DIR / \"fig4_reason_codes.png\", dpi=160); plt.show()\n",
+        "\n",
+        "# numbers-only receipt (committed); the queue itself is not written anywhere\n",
+        "OUT = ROOT / \"work\" / \"outputs\"; OUT.mkdir(parents=True, exist_ok=True)\n",
+        "receipt = {\"month\": MONTH, \"pages_checkable\": int(len(lab)), \"clients\": int(lab.client_hash_id.nunique()),\n",
+        "           \"base_rate\": round(base_rate, 3), \"auc\": {k: round(float(v), 3) for k, v in auc.items()},\n",
+        "           \"precision_at_k\": {nm: {str(k): round(p_at(s, k), 3) for k in KS} for nm, s, _ in sets}, \"seed\": SEED}\n",
+        "(OUT / \"capstone_metrics.json\").write_text(json.dumps(receipt, indent=2))\n",
+        "print(\"saved 4 figures to\", FIG_DIR, \"and a numbers-only receipt to\", OUT / \"capstone_metrics.json\")\n",
+        "print(\"AUC by validation design:\", {k: round(float(v), 3) for k, v in auc.items()})\n",
+        "try:   # in Colab this downloads figures + the numbers receipt (no data) so they can be committed\n",
+        "    import shutil\n",
+        "    from google.colab import files\n",
+        "    shutil.make_archive(\"/content/capstone_artifacts\", \"zip\", ROOT / \"work\", \".\")\n",
+        "    files.download(\"/content/capstone_artifacts.zip\")\n",
+        "except Exception as e:\n",
+        "    print(\"download step skipped:\", type(e).__name__)"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "acada198",
+      "metadata": {
+        "id": "acada198"
+      },
+      "source": [
+        "## Self-check\n",
+        "\n",
+        "Before you submit, confirm each line honestly:\n",
+        "\n",
+        "- [ ] Every section above is filled — markdown thinking AND the code that backs it\n",
+        "- [ ] The notebook runs top to bottom with no errors (Runtime → Run all)\n",
+        "- [ ] No client names, URLs, or private queries anywhere\n",
+        "- [ ] My claims use careful words: observed, measured, directional, decision-support\n",
+        "- [ ] Committed to my repo under `work/notebooks/` — then submit your repo URL on the card. Done.\n",
+        "- [ ] My deployed paper has **all 9 sections** — including the **Abstract** at the top and **Acknowledgments & data credit** (the https://flyrank.ai link) at the bottom.\n",
+        "- [ ] **ML-12 done in this notebook's closing cells:** 5-minute demo outline + a social-post cut + a 3-sentence employer-facing summary.\n"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "412f1d94",
+      "metadata": {
+        "id": "412f1d94"
+      },
+      "source": [
+        "## Demo outline (5 minutes)\n",
+        "\n",
+        "**1. Question (30 seconds).** A content team has thousands of published pages and time to refresh a few hundred. Which pages with enough search impressions should a person look at first?\n",
+        "\n",
+        "**2. Method (60 seconds).** One month of FlyRank search data. Page behaviour from March 1-15 is the input; whether the page's click-through rate stays below its position group's median in March 16-31 is the outcome. I compared a one-line rule (CTR under half the typical CTR at its position) with logistic regression and gradient boosting, holding out whole clients so a model never sees the client it is scored on.\n",
+        "\n",
+        "**3. One chart (60 seconds).** Figure 1 (precision at the top of the list, against the base rate of about 0.5). The point to make: at the top of the list all three scorers are about equally precise (around 0.98 at the top 100, against a base rate of 0.499), so the extra model is not what makes the top of the list good.\n",
+        "\n",
+        "**4. One honest result (90 seconds).** Gradient boosting has the highest AUC (0.780, against 0.736 for logistic regression and 0.682 for the rule), but the rule gives many pages a score of 0, which makes that comparison unfair to it. Where a reviewer actually looks, the three are close, and the gap between boosting and the rule at the top 100 is +0.028 with an interval from 0.000 to +0.070, which only just reaches zero, so I do not call it a clear gap.\n",
+        "\n",
+        "**5. One recommendation (60 seconds).** Use the ranked queue as a review order, with a reason code and a first check for each page. For pages with 5,000 or more impressions and almost no clicks, check Search Console and the live result before editing anything, because those look more like a measurement or search-feature problem than a title problem.\n",
+        "\n",
+        "**Close (30 seconds).** What this does not show: that changing a title would add clicks. That needs a controlled test, and this is one month of data and 34 clients.\n",
+        "\n",
+        "**If asked:** *Why not a bigger model?* The inputs carry the signal, not the model: removing both CTR inputs drops AUC from 0.780 to 0.604. *Is the data private?* Pages and clients are hashed and none are shown on the paper or here."
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "3dd7d061",
+      "metadata": {
+        "id": "3dd7d061"
+      },
+      "source": [
+        "## Shareable cuts\n",
+        "\n",
+        "**Social post (about my methodology).**\n",
+        "\n",
+        "> I wanted to know which low-CTR pages a content team should look at first, so I tested it on a month of search data from the FlyRank ML Internship, scoring pages on one half of March and checking them on the other. The part I care about most is the validation: I held out whole clients, so a model never saw the client it was scored on, and I added a control that deliberately leaks the answer to check the pipeline could catch it (it scored 1.00; shuffled labels scored 0.48). The surprise: a simple rule was about as precise as gradient boosting at the top of the list (0.98 against 0.98 at the top 100, base rate 0.50), so the extra model buys less than the AUC suggests. Not shown: that changing a title raises clicks. Paper and notebooks: https://nicklukekurian-web.github.io/flyrank-ml-internship/\n",
+        "\n",
+        "**Employer-facing summary (3 sentences).**\n",
+        "\n",
+        "> I built and tested a ranked review queue for low-CTR pages, with reasons and limits for each page, as part of the FlyRank ML Internship. I used one month of real search data (61,510 pages from 35 clients, 54,416 of them checkable), comparing a one-line rule with logistic regression and gradient boosting while holding out whole clients. Gradient boosting ranked best on AUC (0.780 against 0.682 for the rule), but at the top of the list all three were about equally precise, and the work shows decision support for review order, not that a change would add clicks."
+      ]
+    }
+  ],
+  "metadata": {
+    "kernelspec": {
+      "display_name": "Python 3",
+      "name": "python3"
+    },
+    "language_info": {
+      "name": "python"
+    },
+    "colab": {
+      "provenance": [],
+      "include_colab_link": true
+    },
+    "widgets": {
+      "application/vnd.jupyter.widget-state+json": {
+        "version_major": 2,
+        "version_minor": 0,
+        "state": {
+          "f46ff986dce5456a8e11dd4a95a95a35": {
+            "model_module": "@jupyter-widgets/controls",
+            "model_name": "FloatProgressModel",
+            "model_module_version": "1.5.0",
+            "state": {
+              "_dom_classes": [],
+              "_model_module": "@jupyter-widgets/controls",
+              "_model_module_version": "1.5.0",
+              "_model_name": "FloatProgressModel",
+              "_view_count": null,
+              "_view_module": "@jupyter-widgets/controls",
+              "_view_module_version": "1.5.0",
+              "_view_name": "ProgressView",
+              "bar_style": "",
+              "description": "",
+              "description_tooltip": null,
+              "layout": "IPY_MODEL_b29ba4d60689451b9925bc99b1fe67f1",
+              "max": 100,
+              "min": 0,
+              "orientation": "horizontal",
+              "style": "IPY_MODEL_10299fb138194809b79a73ef99ff02c7",
+              "value": 100
+            }
+          },
+          "b29ba4d60689451b9925bc99b1fe67f1": {
+            "model_module": "@jupyter-widgets/base",
+            "model_name": "LayoutModel",
+            "model_module_version": "1.2.0",
+            "state": {
+              "_model_module": "@jupyter-widgets/base",
+              "_model_module_version": "1.2.0",
+              "_model_name": "LayoutModel",
+              "_view_count": null,
+              "_view_module": "@jupyter-widgets/base",
+              "_view_module_version": "1.2.0",
+              "_view_name": "LayoutView",
+              "align_content": null,
+              "align_items": null,
+              "align_self": null,
+              "border": null,
+              "bottom": null,
+              "display": null,
+              "flex": null,
+              "flex_flow": null,
+              "grid_area": null,
+              "grid_auto_columns": null,
+              "grid_auto_flow": null,
+              "grid_auto_rows": null,
+              "grid_column": null,
+              "grid_gap": null,
+              "grid_row": null,
+              "grid_template_areas": null,
+              "grid_template_columns": null,
+              "grid_template_rows": null,
+              "height": null,
+              "justify_content": null,
+              "justify_items": null,
+              "left": null,
+              "margin": null,
+              "max_height": null,
+              "max_width": null,
+              "min_height": null,
+              "min_width": null,
+              "object_fit": null,
+              "object_position": null,
+              "order": null,
+              "overflow": null,
+              "overflow_x": null,
+              "overflow_y": null,
+              "padding": null,
+              "right": null,
+              "top": null,
+              "visibility": null,
+              "width": "auto"
+            }
+          },
+          "10299fb138194809b79a73ef99ff02c7": {
+            "model_module": "@jupyter-widgets/controls",
+            "model_name": "ProgressStyleModel",
+            "model_module_version": "1.5.0",
+            "state": {
+              "_model_module": "@jupyter-widgets/controls",
+              "_model_module_version": "1.5.0",
+              "_model_name": "ProgressStyleModel",
+              "_view_count": null,
+              "_view_module": "@jupyter-widgets/base",
+              "_view_module_version": "1.2.0",
+              "_view_name": "StyleView",
+              "bar_color": "black",
+              "description_width": ""
+            }
+          }
+        }
+      }
+    }
+  },
+  "nbformat": 4,
+  "nbformat_minor": 5
+}
